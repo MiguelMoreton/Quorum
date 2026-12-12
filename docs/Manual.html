@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quórum · Configuración y recuperación</title>
+  <link rel="icon" href="../recursos/quorum.ico">
+  <style>
+    body { margin: 0; color: #16254b; background: #f3f6fb; font: 1rem/1.6 "Segoe UI", sans-serif }
+    main { max-width: 48rem; margin: 2rem auto; padding: 2rem; background: white }
+    h1, h2 { line-height: 1.22; color: #142f78 }
+    h1 img { width: 2.6rem; vertical-align: middle; margin-right: .4rem }
+    h2 { margin-top: 2rem; font-size: 1.25rem }
+    a { color: #174ac3 } code { overflow-wrap: anywhere }
+    @media (max-width: 640px) { main { margin: 0; padding: 1.3rem } }
+  </style>
+</head>
+<body><main>
+  <a href="Inicio.html">Volver a la guía de uso</a>
+  <h1><img src="../recursos/quorum.png" alt="">Quórum</h1>
+  <p>Configuración, pruebas y recuperación en Windows.</p>
+  <h2>Modelos y herramientas</h2>
+  <p>En <strong>Ajustes</strong> puedes elegir los modelos principal, de reserva y de visión. Usa las etiquetas disponibles en tu instalación de Ollama. Ajusta el contexto a la memoria de tu equipo. Para preparar el dictado o la generación de imágenes, abre <code>Preparar.cmd</code> y elige la opción correspondiente.</p>
+  <p>El modo <strong>Local conectado</strong> permite investigar en Internet con inferencia local. Para los modos que delegan en Codex, cada persona inicia sesión en su propio ordenador.</p>
+  <h2>Permisos y MCP</h2>
+  <p>Cuando aparezca una petición, puedes rechazarla, aprobarla una vez o autorizar las siguientes del alcance indicado. Revisa el destino y los datos que se van a enviar.</p>
+  <p>La configuración de ejemplo incluye el servidor local de investigación y los servicios públicos Context7 y Exa. En Ajustes puedes añadir servidores HTTP o stdio, elegir las herramientas permitidas y decidir si estarán disponibles en Local conectado. Para autenticación HTTP, indica una variable de entorno en el campo del token y guarda el valor en tu equipo.</p>
+  <h2>Historial y copias de seguridad</h2>
+  <p>Con la aplicación cerrada, guarda <code>datos/</code>, <code>Proyectos/</code> y tu <code>config.json</code> si existe. Incluye por separado los proyectos que hayas elegido en otras carpetas. Las conversaciones se asocian a la ruta del proyecto. Conserva esa ubicación al restaurar una copia.</p>
+  <p>La plantilla <code>config.ejemplo.json</code> permite iniciar una instalación nueva. Las dependencias se restauran con la opción 2 de <code>Preparar.cmd</code>. Ollama administra los pesos de sus modelos por separado.</p>
+  <h2>Comprobar la instalación</h2>
+  <p>Desde la raíz, <code>.venv\Scripts\python.exe -m unittest pruebas.test_distribucion</code> comprueba el arranque de la configuración, los recursos y el servidor MCP local. En <code>pruebas/</code> también están las pruebas de componentes, navegación, contexto y delegación. Las pruebas de Internet y de Codex utilizan los servicios indicados al ejecutarlas.</p>
+</main></body></html>

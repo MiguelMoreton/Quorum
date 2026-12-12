@@ -1,0 +1,7 @@
+{
+  "name": "quorum",
+  "dependencies": {
+    "@openai/codex": "0.173.0",
+    "playwright": "1.62.1"
+  }
+}

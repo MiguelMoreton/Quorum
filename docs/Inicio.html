@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quórum · Guía rápida</title>
+<link rel="icon" type="image/x-icon" href="../recursos/quorum.ico">
+<style>
+@page{size:A4;margin:17mm}
+body{font:16px/1.5 'Segoe UI',sans-serif;color:#1e3040;background:#eaf0f1;margin:0}
+main{background:white;max-width:720px;padding:38px 46px;margin:3vh auto}
+h1{margin:0;font-size:2.1em}h2{font-size:1.18em;margin:22px 0 5px;color:#1539A3}
+header{color:#1A419D;letter-spacing:.12em;font-size:.8em;font-weight:bold}
+p{margin:5px 0}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:7px 8px;border-bottom:1px solid #cddbdc}th{width:31%}
+aside{background:#EDF3FF;border-left:4px solid #3460B7;padding:11px 15px;margin:10px 0}code{font-size:.95em}
+@media print{body{font-size:11pt;background:white}main{padding:0;margin:0}}
+@media(max-width:600px){main{padding:22px}}
+</style></head>
+<body><main><header>GUÍA DE USO DIARIO · WINDOWS</header><h1><img width="48" height="48" alt="" style="vertical-align:middle;margin-right:.35em" src="../recursos/quorum.png">Quórum</h1>
+<p>Abre <b>Quórum</b> desde el escritorio. El modelo que aparece en la cabecera se carga cuando envías tu primer mensaje. <b>Dictar</b> convierte tu voz en texto que puedes revisar antes de enviar.</p>
+<h2>Empieza por una carpeta</h2>
+<p>Usa <b>Proyecto…</b> para autorizar una carpeta concreta o trabaja en <b>Personal</b>. Puedes colocar documentos allí y citarlos por su nombre. <b>Abrir carpeta</b> muestra los resultados. Intro envía y Mayús + Intro añade una línea.</p>
+<h2>Tablas y gráficas en el chat</h2><p>Las tablas se pueden copiar a Excel con <b>Copiar tabla</b>. Cuando hay categorías y una columna numérica comparable, pulsa <b>Ver gráfica</b>. Si hay varias series, el selector permite elegir una. Los bloques de código tienen su propio botón de copia.</p>
+<h2>Elige cómo trabajar</h2>
+<p>Puedes pedir «busca el PDF de coyuntura en mi carpeta Descargas, encuentra la página donde aparece febrero y comprueba los cálculos». Quórum busca por nombres parciales, puede leer varias páginas y solicita una vez por turno acceso de lectura a una ubicación adicional. Los resultados se guardan en el proyecto elegido.</p>
+<table>
+<tr><th>Híbrido automático</th><td>Ollama responde. En encargos complejos, Codex puede planificar y revisar con tu permiso.</td></tr>
+<tr><th>Local conectado</th><td>Ollama razona. Puede consultar la web y los MCP autorizados, incluso sin cuota de ChatGPT.</td></tr>
+<tr><th>Máxima inteligencia</th><td>Solicita plan y revisión a Codex. Ollama ejecuta los pasos.</td></tr>
+<tr><th>Sin conexión</th><td>Trabaja con archivos, OCR y herramientas internas. Quórum bloquea la web, los MCP externos y la terminal.</td></tr>
+</table>
+<h2>Para investigar</h2>
+<p>En un chat con información pública, marca <b>Autorizar búsquedas y lectura web en este turno</b>. Si Quórum lee archivos previos del proyecto volverá a pedir autorización al consultar la red.</p>
+<aside>Investiga las novedades de SQLite. Contrasta cinco fuentes originales, comprueba las fechas y guarda informe.docx y fuentes.xlsx con sus enlaces.</aside>
+<p>Para noticias, pide el tema y, si te importa, el período o el número de fuentes. Quórum guarda en el chat los resultados a medida que los recibe. Incluso después de detener una búsqueda, puedes escribir «resume lo que ya has buscado» para recibir una conclusión sin hacer nuevas consultas.</p>
+<h2>Permisos y continuidad</h2>
+<p>Cuando aparezca <b>Revisar autorización</b>, puedes aprobar una vez o elegir <b>Autorizar las siguientes</b> para el alcance que indica el chat. Por ejemplo, puedes aceptar las siguientes ediciones del proyecto o repetir el mismo comando para la misma versión de un programa. <b>Volver a preguntar</b> revoca esos permisos. También caducan al cambiar de chat, proyecto o modo, al detener el encargo y al cerrar. Los envíos a Codex y las acciones en sesiones autenticadas se revisan cada vez.</p>
+<p>Al minimizar, el encargo sigue en marcha. El acceso directo recupera la conversación y cualquier permiso pendiente.</p>
+<p>Examina el texto que recibe Codex y el código antes de autorizar su ejecución. Inicia sesión tú en la ventana temporal del navegador. El registro del turno muestra los archivos y los comandos completados.</p>
+<p><b>Detener</b> espera al paso en curso. Para retomar, abre el mismo proyecto, selecciona la conversación y escribe «continúa desde el último plan». Comprueba el modo al recuperar un chat.</p>
+<h2>Verificación y ayuda</h2>
+<p><b>Ajustes</b> permite cambiar los modelos y añadir MCP. <b>pruebas\Verificar_Internet.cmd</b> comprueba las fuentes públicas. <b>pruebas\Verificar_Plus.cmd</b> prueba la delegación. <a href="Manual.html">Manual, pruebas y recuperación</a></p>
+</main></body></html>

@@ -1,0 +1,21 @@
+{
+  "model": "qwen4:35b-a3b-q4_K_M",
+  "reserve": "qwen3.5:9b",
+  "context": 16384,
+  "advanced": "auto",
+  "vision": "qwen4:35b-a3b-q4_K_M",
+  "steps": 160,
+  "mcp": {
+    "investigacion": {},
+    "context7": {
+      "url": "https://mcp.context7.com/mcp",
+      "allow": ["resolve-library-id", "query-docs"],
+      "local_ok": true
+    },
+    "exa": {
+      "url": "https://mcp.exa.ai/mcp",
+      "allow": ["web_search_exa"],
+      "local_ok": true
+    }
+  }
+}
