@@ -127,14 +127,14 @@ class Tools:
         self.last_tested=False
         self.specs=[
             spec("locate","Find names recursively using fragments or *.pdf. kind may be file, folder or an extension. Scope defaults to proyecto; also Escritorio, Descargas, Documentos. Use returned path in files.","query",query=s,scope=s,kind=s,offset="integer"),
-            spec("files","Read a path returned by locate or list a folder. For PDF use find to search across pages, then page to open a match. end_page reads a page range. Follow next cursor for remaining text.","path",path=s,page="integer",end_page="integer",offset="integer",find=s),
+            spec("files","Read a file or list a folder. Use find for matching lines in code or to locate PDF pages. Follow the next cursor until Fin. Never restart a completed read without a change.","path",path=s,page="integer",end_page="integer",offset="integer",find=s),
             spec("save","Create file. text for code/Word/PDF/PPT (# headings, --- between slides). Excel/CSV/SQLite require rows (array of arrays including header) OR text in CSV format. Use old and text for unique replacement.","path",path=s,text=s,title=s,old=s,rows={"type":"array","items":{"type":"array","items":{}}},chart="boolean"),
             spec("checkpoint","Replace project notes. Save plan, sources, completed and next steps.","notes",notes=s),
             spec("table","Call the built-in investigacion.tabla MCP tool over stdio. Supply CSV text including header and newlines. Returns JSON rows.","csv",csv=s),
             spec("media","Describe image or PDF page using Ollama vision model (with OCR fallback). Transcribe audio with local Whisper.","path",path=s,question=s),
             spec("draw","Generate a local 512 px PNG image using Ollama prompt refinement, SD-Turbo rendering, and Ollama vision verification.","path prompt",path=s,prompt=s),
             spec("calculate","Verify arithmetic, schedules, logical cases or alternatives by executing short Python locally. Print the result. No project files or network.","code",code=s),
-            spec("test_python","Run a local script or assertions in isolated Python. include lists dependencies under /project. stdin supplies simulated keyboard input. Use plt.show() and figure for charts.","path",path=s,include={"type":"array","items":{"type":"string"}},figure=s,stdin=s),
+            spec("test_python","Run path in isolated Python. With code, run these temporary assertions instead: import the module at path by name, then assert its behavior. No test file is saved. Files are under /project. No Tkinter. Use include for dependencies, stdin for input, plt.show() and figure for charts.","path",path=s,code=s,include={"type":"array","items":{"type":"string"}},figure=s,stdin=s),
             spec("mcp","List tools of a server by omitting tool. investigacion: tabla(csv), buscar(query,kind=web/news/papers), leer(url,offset). Servers: "+("investigacion.tabla only" if offline else ", ".join(cfg["mcp"])),"server",server=s,tool=s,args="object")]
         if not offline:
             self.specs.extend([
@@ -284,6 +284,10 @@ class Tools:
         else:
             self.seen[p]=hashlib.sha256(p.read_bytes()).digest()
             content=self._read_document(p,page)
+            if find and p.suffix.lower() in WRITE_EXT - {".xlsx",".docx",".pptx",".db",".sqlite"}:
+                needle=find.casefold()
+                matches=[f"{i}: {line}" for i,line in enumerate(content.splitlines(),1) if needle in line.casefold()]
+                content="\n".join(matches) or "Sin coincidencias."
             info=re.match(r"(?:Página|Diapositiva) (\d+) de (\d+)",content)
             if info:
                 last=int(info.group(2))
@@ -516,7 +520,7 @@ class Tools:
             raise ValueError("El cálculo alcanzó su límite. Divide las alternativas en grupos.")
         return f"Salida {result.exit_code}\n"+(result.stdout+result.stderr).decode("utf8",errors="replace")[-4000:]
 
-    def test_python(self,path,include=None,figure=None,stdin=""):
+    def test_python(self,path,include=None,figure=None,stdin="",code=None):
         from wasi_python import Grant, run
         from quorum.pruebas_python import local_dependencies,runner
         self.last_tested=False
@@ -535,9 +539,15 @@ class Tools:
                 copy=Path(stage)/file.relative_to(self.root)
                 copy.parent.mkdir(exist_ok=True,parents=True)
                 shutil.copyfile(file,copy)
-            script="/project/"+main.relative_to(self.root).as_posix()
+            relative=main.relative_to(self.root)
+            if code is not None:
+                if not isinstance(code,str) or not code.strip() or len(code)>64000:
+                    raise ValueError("Indica el código de prueba con un máximo de 64.000 caracteres.")
+                relative=relative.with_name("test_"+uuid.uuid4().hex+".py")
+                (Path(stage)/relative).write_text(code,encoding="utf8")
+            script="/project/"+relative.as_posix()
             imports=list(dict.fromkeys([script.rsplit("/",1)[0],"/project"]))
-            wrapper=runner(Path(stage)/main.relative_to(self.root),script)
+            wrapper=runner(Path(stage)/relative,script)
             if wrapper:
                 wrapper_name="revision_"+uuid.uuid4().hex+".py"
                 (Path(stage)/wrapper_name).write_text(wrapper,encoding="utf8")
@@ -551,11 +561,17 @@ class Tools:
             if result.trapped:
                 raise RuntimeError("Límite WASI · "+str(result.trapped))
             output=(result.stdout+result.stderr)[-3000:].decode(errors="replace")
-            if result.exit_code and ("ModuleNotFoundError" in output or "FileNotFoundError" in output):
-                output+="\nLa prueba usa /project. Usa importaciones de módulos locales o indica las rutas relativas de apoyo en include."
+            if result.exit_code and "ModuleNotFoundError" in output and "tkinter" in output.lower():
+                output+="\nTkinter no está disponible en el entorno aislado. Prueba la lógica con code."
+                if not self.offline:
+                    output+=" Para la interfaz real usa run con python -c y unittest.main(), previa autorización."
+            elif result.exit_code and ("ModuleNotFoundError" in output or "FileNotFoundError" in output):
+                output+="\nUsa importaciones locales o rutas absolutas /project/subcarpeta/archivo. Añade los archivos de datos en include."
             self.last_tested=result.exit_code==0 and bool(re.search(r"Comprobaciones ejecutadas · [1-9]\d*|Ran [1-9]\d* tests?\b",output))
-            if self.last_tested:
+            if self.last_tested and code is None:
                 self.verified_scripts.add(main)
+            if not result.exit_code and not self.last_tested and not figure:
+                output+="\nEl script terminó sin aserciones comprobadas. Para verificar cambios usa test_python con code y assert."
             if figure and not result.exit_code:
                 dest=self.path(figure)
                 plots=[item.data["image/png"] for item in result.displays if "image/png" in item.data]

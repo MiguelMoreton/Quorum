@@ -10,10 +10,12 @@ from quorum.pruebas_python import compare_examples
 REASONING=re.compile(r"\b(calcul\w*|cu[aá]nt\w*|razon\w*|l[oó]gic\w*|planifica\w*|optim\w*|"
                      r"resuelve|demuestra|compara|analiza|investiga|corrige|revisa|depura|problema)\b",re.I)
 
-def inspect_outputs(tools):
+def inspect_outputs(tools,retired=()):
     results=[]
     for file in sorted(tools.written):
         name=file.relative_to(tools.root).as_posix()
+        if name in retired:
+            continue
         try:
             path=tools.path(name)
             size=path.stat().st_size

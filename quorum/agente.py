@@ -28,6 +28,34 @@ OUTPUT_COMMAND=re.compile(r"(?:^|[.!?;:\n]\s*|\by\s+)(?:por favor[,\s]+)?"+OUTPU
     r"\s+(?:(?:un[ao]?|el|la)\s+)?(?:(?:archivo|fichero|documento|informe|hoja|imagen)\s+)?"+
     r"(?:(?:llamad[oa]|denominad[oa]|como|en)\s+)?"+OUTPUT_NAME+r"(?![\w/\\-]|\.\w)",re.I)
 NEXT_OUTPUT=re.compile(r"(?:,\s*|\s+y\s+)"+OUTPUT_NAME+r"(?![\w/\\-]|\.\w)",re.I)
+READ_TOOLS={"files","locate"}
+REPEATED_READ_ROUNDS=3
+TEST_HELPER=re.compile(r"^_*(?:tests?|pruebas?|tmp|temp|ver|verificar|check)(?:[_-]|$)",re.I)
+EXISTING_ONLY=re.compile(
+    r"\b(?:no\s+cre(?:es|ar)|sin\s+crear)\s+(?:(?:otros?|nuevos?|más|ningún)\s+)?(?:archivos?|ficheros?)"
+    r"(?:\s+nuevos?)?(?=\s*(?:$|[.,;:!?]|\by\b))"
+    r"|\b(?:mismos?\s+(?:archivos?|ficheros?)|(?:archivos?|ficheros?)\s+existentes)\b.{0,35}\bno crees nuevos\b",re.I)
+
+
+def retired_tests(tools,scripts,query):
+    """Solo auxiliares de prueba creados, ejecutados y retirados en este turno."""
+    retired=set()
+    for path in tools.written:
+        if path in tools.edited_existing or path.exists() or path.name.casefold() in query.casefold():
+            continue
+        relative=path.relative_to(tools.root).as_posix()
+        if relative in scripts and TEST_HELPER.match(path.stem):
+            retired.add(relative)
+    return retired
+
+
+def native_tests_passed(args,output):
+    """Reconoce pruebas nativas autorizadas, incluidas suites en línea para interfaces."""
+    if args[:2]==["node","--test"] or args[:3]==["python","-m","pytest"]:
+        return True
+    if args[:3]==["python","-m","unittest"] or args[:2]==["python","-c"]:
+        return bool(re.search(r"Ran [1-9]\d* tests? in .*?\n\s*OK\b",output))
+    return False
 
 
 def output_names(query):
@@ -287,14 +315,20 @@ class Agent:
         repair_attempts=0
         text_reviews=0
         literals=explicit_literals(query) if len(targets)==1 else []
+        existing_only=bool(EXISTING_ONLY.search(query))
         checked_versions=False
         checks={}
         requested_suites=requested_test_suites(query)
         suite_runs={}
         test_failures={}
+        test_scripts=set()
         code_step=-1
         test_step=-1
         local_reviews=0
+        review_feedback=""
+        last_check=""
+        read_results=set()
+        idle_reads=0
         cursors={}
         recent_calls=[]
         stuck_count=0
@@ -410,9 +444,21 @@ class Agent:
                     result="Trabajo detenido. Puedes continuar desde el registro."
                     break
                 show(f"Ollama · {current_model} · paso {i+1}")
+                recovering=idle_reads>=REPEATED_READ_ROUNDS
+                summarize=idle_reads>REPEATED_READ_ROUNDS
                 background=(f"Proyecto seleccionado: {tools.root.name}. Rutas relativas a esta carpeta. Para localizar "
                     f"un nombre parcial usa locate. Otras ubicaciones de lectura: {', '.join(tools.locations)}.\n"
                     f"Historial reciente\n{history}\nNotas\n{tools.memo}\nAcciones previas\n{selected(trail)[-2400:]}")
+                if tools.written:
+                    present=[p.relative_to(tools.root).as_posix() for p in sorted(tools.written) if p.is_file()]
+                    background+="\nArchivos guardados que siguen presentes: "+selected(present)[:1000]
+                if review_feedback:
+                    background+="\nÚltima revisión. Corrige solo lo que siga pendiente: "+review_feedback
+                if last_check:
+                    background+="\nÚltima ejecución: "+last_check
+                if code_step>test_step:
+                    background+=("\nFalta verificar el último cambio Python. Usa test_python con path del módulo y "
+                                 "code que lo importe y ejecute assert. Puedes probar sin guardar otro archivo.")
                 if targets:
                     pending=pending_outputs()
                     background+="\nDestinos de este encargo, comprobados ahora en disco: "+selected({
@@ -462,6 +508,13 @@ class Agent:
                         " siguen pendientes. Llama ahora a la herramienta apropiada para producirlos. "
                         "Usa sus nombres exactos. Si ya existe un destino, léelo antes de editarlo y respeta los permisos.")]
                     repair_names=[]
+                if recovering:
+                    # Rompe incluso los ciclos que alternan localización, página inicial y final.
+                    available=[] if summarize else [s for s in available if s["function"]["name"] not in READ_TOOLS]
+                    instruction=("Finaliza ahora sin herramientas. Describe el resultado comprobado y cualquier pendiente."
+                                 if summarize else "Usa los resultados leídos. Ejecuta el cambio o la prueba que falte, "
+                                 "o responde ya si el trabajo está comprobado.")
+                    messages.append(dict(role="user",content="Las últimas lecturas repiten datos ya obtenidos. "+instruction))
                 try:
                     r=self.engine.chat(messages,available,model=current_model,reasoning="low" if corrections else None)
                 except (OSError,ValueError,RuntimeError) as exc:
@@ -488,6 +541,9 @@ class Agent:
                 msg.setdefault("role","assistant")
                 msg["content"]=msg.get("content") or ""
                 calls=msg.get("tool_calls",[])
+                if summarize and calls:
+                    result="Trabajo pendiente. El modelo siguió pidiendo herramientas tras agotar la recuperación. "+last_problem
+                    break
                 if r.get("done_reason")=="length" or (not calls and not msg["content"].strip()):
                     corrections+=1
                     if corrections==2 and self.cfg.get("reserve") and current_model!=self.cfg["reserve"]:
@@ -516,6 +572,7 @@ class Agent:
                             break
                         repair_names=pending
                         repair_attempts+=1
+                        idle_reads=0
                         continue
                     if literals:
                         path=next(iter(targets.values()))[0]
@@ -560,18 +617,29 @@ class Agent:
                                     suite_defects.append(relative+" · "+note)
                             except (OSError,ValueError,RuntimeError) as exc:
                                 suite_defects.append(requested+" · "+str(exc)[:350])
-                        inspected=revision.inspect_outputs(tools)
+                        retired=retired_tests(tools,test_scripts,query)
+                        inspected=revision.inspect_outputs(tools,retired)
                         defects=suite_defects+[x["file"]+" · "+x.get("error","") for x in inspected if not x["ok"]]
                         if code_step>test_step:
-                            defects.append("Ejecuta una prueba con asserts y casos límite sobre el código Python guardado. "
-                                           "Usa test_python indicando los módulos necesarios en include.")
-                        defects.extend("Prueba pendiente: "+v for v in checks.values())
+                            defects.append("Verifica el módulo guardado con test_python(path, code). Importa el módulo "
+                                           "en code y ejecuta assert con casos límite sin crear archivos de prueba.")
+                        for script,(failure,step,setup_error,inline) in checks.items():
+                            # Un error de preparación se puede suplir con otra prueba posterior.
+                            # Nunca se descartan aserciones fallidas ni suites solicitadas.
+                            if setup_error and (script in retired or inline) and test_step>step:
+                                continue
+                            if setup_error and script in retired:
+                                defects.append("Verifica el módulo actual con code. El auxiliar de prueba ya se retiró.")
+                                continue
+                            defects.append("Prueba pendiente: "+failure)
                         if defects:
                             state,note="corregir"," ".join(defects)[:1000]
                         else:
                             try:
-                                state,note=revision.review(self.engine,current_model,query,candidate,
-                                    "\n".join(evidence[-14:]),inspected)
+                                review_evidence="\n".join(evidence[-14:])
+                                if last_check and last_check not in review_evidence[-7000:]:
+                                    review_evidence+="\nÚltima ejecución registrada: "+last_check
+                                state,note=revision.review(self.engine,current_model,query,candidate,review_evidence,inspected)
                             except (OSError,ValueError,RuntimeError) as exc:
                                 if local_reviews>=1:
                                     result="Trabajo pendiente de revisión. Se conservaron los entregables. "+str(exc)
@@ -583,6 +651,8 @@ class Agent:
                                 result="Trabajo pendiente de revisión. "+note
                                 break
                             local_reviews+=1
+                            review_feedback=note
+                            idle_reads=0
                             notice("Revisión local · "+note)
                             groups.append([msg,dict(role="user",content="Corrige este defecto y comprueba el resultado. "+note)])
                             continue
@@ -608,6 +678,8 @@ class Agent:
                     break
                 batch=[msg]
                 declined=False
+                attempted_read=False
+                progressed=False
                 blocked_calls=0
                 before_calls=research_calls
                 for call in calls:
@@ -617,6 +689,11 @@ class Agent:
                         try: a=json.loads(a)
                         except ValueError: a={}
                     if not isinstance(a,dict): a={}
+                    if name in READ_TOOLS:
+                        attempted_read=True
+                        if recovering:
+                            batch.append(dict(role="tool",tool_name=name,content="Lecturas repetidas. Usa la evidencia disponible."))
+                            continue
                     kind,params=noticias.research_call(name,a)
                     if tools.auth and name=="browse":
                         kind=""
@@ -645,14 +722,13 @@ class Agent:
                     cursor=cursors.get(signature)
                     if name=="files" and cursor and (repeats>1 or same>=2):
                         a=cursor
+                        f["arguments"]=a
                         notice("Continúo la lectura desde la siguiente página o fragmento.")
-                    elif repeats>2 or same>=4:
+                    elif name not in READ_TOOLS and (repeats>2 or same>=4):
                         stuck_count+=1
                         last_problem="Se ha repetido "+name+" sin aportar un resultado nuevo."
                         temporarily_skip=name
-                        tip=("La lectura ya se completó. Usa los datos obtenidos, busca con locate o files(find=...), "
-                             "o cambia de archivo." if name in {"files","locate"} else
-                             "Cambia el enfoque. Comprueba el estado real y evita repetir la misma operación.")
+                        tip="Cambia el enfoque. Comprueba el estado real y evita repetir la misma operación."
                         batch.append(dict(role="tool",tool_name=name,content=last_problem+" "+tip))
                         directions=(directions+"\n"+tip)[-3500:]
                         self.log("recuperacion",dict(herramienta=name,motivo=last_problem))
@@ -662,6 +738,8 @@ class Agent:
                     show("Herramienta · "+name+" "+str(a.get("path",a.get("tool","")))[:120])
                     ok=False
                     try:
+                        if name=="save" and existing_only and not tools.path(a.get("path")).is_file():
+                            raise ValueError("El encargo exige usar los archivos existentes. Para pruebas usa test_python con code.")
                         if name=="consult" and active and not planned:
                             directions=cloud("Planifica los pasos pendientes para el ejecutor local.",selected([query,a["question"],tools.memo]))
                             planned=bool(directions)
@@ -675,11 +753,17 @@ class Agent:
                         failures=0
                         if name=="files":
                             cursors[signature]=tools.next_read
-                        if same==0 or name=="files" and cursor:
-                            stuck_count=0
+                        if name in READ_TOOLS:
+                            fingerprint=hashlib.sha256(out.encode("utf8")).digest()
+                            if fingerprint not in read_results:
+                                read_results.add(fingerprint)
+                                progressed=True
+                        elif name!="checkpoint" and same==0:
+                            progressed=True
                         if name=="save":
                             cursors.clear()
                             recent_calls.clear()
+                            read_results.clear()
                             if str(a.get("path","")).lower().endswith(".py"):
                                 code_step=len(trail)
                         if name=="checkpoint":
@@ -700,15 +784,22 @@ class Agent:
                             directions=(directions+"\nReplantea el último error. Localiza los archivos y usa un enfoque alternativo. "+last_problem)[-3500:]
                             notice("Tres operaciones fallaron. Voy a revisar el último resultado y cambiar el siguiente paso.")
                     if name=="test_python":
-                        test_id=str(a.get("path",""))
+                        test_id=Path(str(a.get("path",""))).as_posix()
+                        inline=a.get("code") is not None
+                        if not inline:
+                            test_scripts.add(test_id)
                         if ok:
                             if tools.last_tested:
                                 test_step=len(trail)
-                                suite_runs[tools.path(test_id)]=(code_step,True,out[-500:])
-                            checks.pop(test_id,None)
-                            test_failures.pop(test_id,None)
+                                if not inline:
+                                    suite_runs[tools.path(test_id)]=(code_step,True,out[-500:])
+                                checks.pop(test_id,None)
+                                test_failures.pop(test_id,None)
                         else:
-                            checks[test_id]=test_id+" · "+out[-280:]
+                            setup_error=("ModuleNotFoundError:" in out or "FileNotFoundError:" in out) and "AssertionError" not in out
+                            if inline:
+                                setup_error=setup_error and "Tkinter no está disponible" in out
+                            checks[test_id]=(test_id+" · "+out[-280:],len(trail),setup_error,inline)
                             test_failures[test_id]=test_failures.get(test_id,0)+1
                             if test_failures[test_id] in (2,4,6):
                                 hints=("Los módulos y pruebas generados están en /project. Usa la instrucción import normal. "
@@ -717,9 +808,10 @@ class Agent:
                                        "Conserva las aserciones del encargo, aísla un contraejemplo y comprueba la implementación.")
                                 directions=(directions+"\nAnaliza la causa de la prueba repetida. "+hints)[-3500:]
                                 notice("Estoy comprobando por qué vuelve a fallar la misma prueba.")
-                    if name=="run" and ok and (a.get("argv") or [])[:2] in (["python","-m"],["node","--test"]):
-                        if any(s in a["argv"] for s in ("unittest","pytest","--test")):
-                            test_step=len(trail)
+                    if name=="run" and ok and native_tests_passed(a.get("argv") or [],out):
+                        test_step=len(trail)
+                    if name in ("test_python","run"):
+                        last_check=name+" "+str(a.get("path",""))+" · "+out[-460:]
                     evidence.append(name+" "+str(a.get("path",a.get("query","")))[:100]+" · "+out[:1200]+
                                     ("\n"+out[-400:] if len(out)>1200 else ""))
                     details={k:a[k] for k in ("path","server","tool","action","kind","include","figure","page","offset","scope") if k in a}
@@ -772,6 +864,15 @@ class Agent:
                 if declined:
                     result="He detenido el turno al recibir tu negativa. Puedes consultar las acciones ya realizadas en el registro."
                     break
+                if progressed:
+                    idle_reads=0
+                    stuck_count=0
+                elif attempted_read or recovering:
+                    idle_reads+=1
+                    if idle_reads==REPEATED_READ_ROUNDS:
+                        last_problem="Las últimas lecturas devolvieron información ya consultada."
+                        self.log("recuperacion",dict(herramienta="files/locate",motivo=last_problem))
+                        notice("Ya tengo los fragmentos leídos. Paso a comprobar el resultado.")
                 if active and failures>=2 and not planned:
                     directions=cloud("Resuelve el bloqueo. Indica pasos concretos al ejecutor.",selected([query,trail[-4:]]))
                     planned=bool(directions)
